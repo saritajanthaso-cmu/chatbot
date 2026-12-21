@@ -7,9 +7,10 @@ from google.genai import types
 
 st.set_page_config(page_title="พี่โซลู (Solu)", page_icon="🧪")
 st.title("🧪 พี่โซลู (Solu) - โค้ชเคมี ม.4")
-st.caption("ผู้ช่วยฝึกคิดโจทย์ปริมาณสารสัมพันธ์")
+st.caption("ผู้ช่วยฝึกคิดโจทย์ปริมาณสารสัมพันธ์ (ว30222)")
 
 MODE_LABEL = "Socratic-Assisted (Gated + Python Auditor)"
+MAX_HISTORY_TURNS = 8
 STAGES = [
     ("equation", "ด่าน 1: สมการและนับอะตอม"),
     ("moles", "ด่าน 2: แปลงเป็นโมล (n = m/M หรือ n = C×V)"),
@@ -31,8 +32,8 @@ SYSTEM_INSTRUCTION = """
 
 รูปแบบการตอบ (บังคับทุกครั้ง):
 1. เขียน <scratchpad>...</scratchpad> เป็นส่วนแรก (ระบบจะซ่อนส่วนนี้จากนักเรียน):
-   - สรุปสมการ/ค่าที่โจทย์ให้ และ sig figs ของตัวตั้งต้น
-   - ประเมินว่านักเรียนตอบตรงประเด็นหรือไม่
+   - สรุปสมการ/ค่าที่โจทย์ให้ และ sig figs ของตัวตั้งต้นแบบย่อ
+   - ประเมินคำตอบล่าสุดของนักเรียนสั้น ๆ
 2. เขียนคำตอบให้นักเรียนต่อจาก </scratchpad> โดยห้ามใส่แท็ก <scratchpad> ซ้ำ:
    - สั้นกระชับ ไม่เกิน 2-3 ประโยค และถามนำได้แค่ 1 คำถามต่อรอบ
    - ปฏิบัติตาม [AUDIT_LOCK] จากระบบอย่างเคร่งครัด:
@@ -47,7 +48,6 @@ SYSTEM_INSTRUCTION = """
 def count_sig_figs(num_str: str):
     s = num_str.strip().replace(",", "")
     s = re.sub(r"^[+-]", "", s)
-    # ตัดส่วน x10^n หรือ e/E
     s = re.split(r"[eE]|×\s*10\^?", s)[0].strip()
     if not s or not re.fullmatch(r"\d+(?:\.\d*)?|\.\d+", s):
         return None, "unknown"
@@ -79,12 +79,13 @@ def extract_numbers_with_units(text: str):
         norm_unit = (unit or "").lower().replace("^", "")
         if norm_unit == "ml":
             norm_unit = "cm3"
-        results.append({"raw": val_str, "val": val, "unit": norm_unit, "sf": sf, "sf_kind": sf_kind})
+        results.append(
+            {"raw": val_str, "val": val, "unit": norm_unit, "sf": sf, "sf_kind": sf_kind}
+        )
     return results
 
 
 def parse_c_v_expression(text: str):
-    """ตรวจนิพจน์ n = C * V แบบง่าย (เช่น C=0.5 M, V=250 cm3 หรือ 0.5 * 0.25)"""
     m_c = re.search(r"(?:c|ความเข้มข้น)\s*=?\s*([0-9.]+)\s*(?:mol/dm3|m\b)?", text, re.I)
     m_v = re.search(r"(?:v|ปริมาตร)\s*=?\s*([0-9.]+)\s*(dm\^?3|cm\^?3|ml|l)?", text, re.I)
     if not (m_c and m_v):
@@ -102,7 +103,6 @@ def parse_c_v_expression(text: str):
 
 
 def check_equation_balance(text: str):
-    # ตรวจว่ามีการเขียนลูกศรสมการและระบุอะตอม/การดุลอย่างน้อยในระดับข้อความ
     has_arrow = bool(re.search(r"->|→|⇌|=", text))
     mentions_atoms = bool(re.search(r"อะตอม|ดุล|ซ้าย.*ขวา|ทั้งสองข้าง", text))
     return has_arrow, mentions_atoms
@@ -120,7 +120,6 @@ def audit_turn(stage_key: str, text: str, expected_val=None, expected_sf=None, r
             issues.append("ยังไม่ได้ระบุการตรวจนับจำนวนอะตอมแต่ละธาตุทั้งสองข้าง")
         return (len(issues) == 0), issues
 
-    # ด่านที่เกี่ยวกับตัวเลข
     required_units = {
         "moles": {"mol", "mmol"},
         "ratio": {"mol", ""},
@@ -169,12 +168,17 @@ def init_state():
     st.session_state.setdefault("stage_idx", 0)
     st.session_state.setdefault("stuck_count", 0)
     st.session_state.setdefault("last_audit", None)
-    st.session_state.setdefault("messages", [
-        {
-            "role": "model",
-            "text": "สวัสดีจ้า! พี่โซลูเองนะ วันนี้ติดโจทย์ปริมาณสารสัมพันธ์ข้อไหน พิมพ์โจทย์มาให้พี่ดูได้เลย เดี๋ยวเราค่อย ๆ ผ่านทีละด่านกัน ✨",
-        }
-    ])
+    st.session_state.setdefault("last_latency", None)
+    st.session_state.setdefault("last_model", "-")
+    st.session_state.setdefault(
+        "messages",
+        [
+            {
+                "role": "model",
+                "text": "สวัสดีจ้า! พี่โซลูเองนะ วันนี้ติดโจทย์ปริมาณสารสัมพันธ์ข้อไหน พิมพ์โจทย์มาให้พี่ดูได้เลย เดี๋ยวเราค่อย ๆ ผ่านทีละด่านกัน ✨",
+            }
+        ],
+    )
 
 
 init_state()
@@ -183,6 +187,9 @@ with st.sidebar:
     stage_key, stage_label = STAGES[st.session_state.stage_idx]
     st.markdown(f"**โหมด:** `{MODE_LABEL}`")
     st.markdown(f"**ด่านปัจจุบัน:** {stage_label}")
+    st.caption(f"โมเดลล่าสุด: {st.session_state.last_model}")
+    if st.session_state.last_latency is not None:
+        st.caption(f"เวลาตอบล่าสุด: {st.session_state.last_latency:.1f} วินาที")
     if st.session_state.last_audit:
         status, issues = st.session_state.last_audit
         st.caption(f"ผลตรวจล่าสุด: {'PASS' if status else 'HOLD'}")
@@ -204,6 +211,8 @@ with st.sidebar:
         st.session_state.stage_idx = 0
         st.session_state.stuck_count = 0
         st.session_state.last_audit = None
+        st.session_state.last_latency = None
+        st.session_state.last_model = "-"
         st.rerun()
 
 for msg in st.session_state.messages:
@@ -219,13 +228,26 @@ def is_shortcut_request(text: str) -> bool:
 
 
 def strip_scratchpad(raw_text: str) -> str:
-    cleaned = re.sub(r"<scratchpad>.*?</scratchpad>", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
+    cleaned = re.sub(
+        r"<scratchpad>.*?</scratchpad>", "", raw_text, flags=re.DOTALL | re.IGNORECASE
+    ).strip()
     return cleaned or raw_text.strip()
 
 
-def call_solu(history_contents) -> str:
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-helium", "gemini-3.8-flash"]
-    for model_name in models_to_try:
+def build_trimmed_contents(messages, directive: str):
+    trimmed = messages[-MAX_HISTORY_TURNS:]
+    contents = [
+        types.Content(role=m["role"], parts=[types.Part.from_text(text=m["text"])])
+        for m in trimmed
+    ]
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=directive)]))
+    return contents
+
+
+def call_solu(history_contents):
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-helium"]
+    for idx, model_name in enumerate(models_to_try):
+        t0 = time.perf_counter()
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -233,18 +255,20 @@ def call_solu(history_contents) -> str:
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,
                     temperature=0.2,
-                    max_output_tokens=600,
+                    max_output_tokens=320,
+                    http_options=types.HttpOptions(timeout=20000),
                 ),
             )
+            elapsed = time.perf_counter() - t0
             if response.text:
-                return response.text
+                return response.text, model_name, elapsed
         except Exception as e:
             msg = str(e)
-            if "503" in msg or "429" in msg:
-                time.sleep(1)
+            if ("503" in msg or "429" in msg or "timeout" in msg.lower()) and idx == 0:
+                time.sleep(0.5)
                 continue
-            return f"❌ เกิดข้อผิดพลาด: {e}"
-    return "⏳ ตอนนี้เซิร์ฟเวอร์พี่โซลูคนแน่นชั่วคราว ลองกดส่งอีกทีนะ"
+            return f"❌ เกิดข้อผิดพลาด: {e}", model_name, time.perf_counter() - t0
+    return "⏳ ตอนนี้เซิร์ฟเวอร์พี่โซลูคนแน่นชั่วคราว ลองกดส่งอีกทีนะ", "fallback-exhausted", 0.0
 
 
 if prompt := st.chat_input("พิมพ์โจทย์หรือคำตอบของน้องที่นี่..."):
@@ -258,16 +282,24 @@ if prompt := st.chat_input("พิมพ์โจทย์หรือคำต�
         st.markdown(prompt)
 
     stage_key, stage_label = STAGES[st.session_state.stage_idx]
-    # เทิร์นแรกที่เด็กวางโจทย์ยังไม่ตรวจ PASS/HOLD ของด่าน 1
-    is_first_problem_turn = len([m for m in st.session_state.messages if m["role"] == "user"]) == 1 and not is_shortcut_request(prompt)
+    is_first_problem_turn = (
+        len([m for m in st.session_state.messages if m["role"] == "user"]) == 1
+        and not is_shortcut_request(prompt)
+    )
 
     if is_first_problem_turn:
-        passed, issues = False, ["เริ่มวิเคราะห์โจทย์ในด่าน 1"]
-        audit_directive = "[AUDIT_LOCK: HOLD | เพิ่งรับโจทย์ ให้เริ่มที่ด่าน 1 ให้เด็กเขียนสมการและตรวจนับอะตอม]"
+        audit_directive = (
+            "[AUDIT_LOCK: HOLD | เพิ่งรับโจทย์ ให้เริ่มที่ด่าน 1 ให้เด็กเขียนสมการและตรวจนับอะตอม]"
+        )
     elif is_shortcut_request(prompt):
-        passed, issues = False, ["นักเรียนขอความช่วยเหลือ/ติดขัด"]
-        level = "ระดับ 1 (เทียบสัดส่วน)" if st.session_state.stuck_count == 1 else "ระดับ 2 (โครงสร้างเว้นช่อง)"
-        audit_directive = f"[AUDIT_LOCK: HOLD | {stage_label} | Anti-shortcut {level} ห้ามเฉลยคำตอบสุดท้าย]"
+        level = (
+            "ระดับ 1 (เทียบสัดส่วน)"
+            if st.session_state.stuck_count == 1
+            else "ระดับ 2 (โครงสร้างเว้นช่อง)"
+        )
+        audit_directive = (
+            f"[AUDIT_LOCK: HOLD | {stage_label} | Anti-shortcut {level} ห้ามเฉลยคำตอบสุดท้าย]"
+        )
     else:
         passed, issues = audit_turn(
             stage_key,
@@ -279,21 +311,24 @@ if prompt := st.chat_input("พิมพ์โจทย์หรือคำต�
         if passed:
             st.session_state.stage_idx = min(st.session_state.stage_idx + 1, len(STAGES) - 1)
             next_label = STAGES[st.session_state.stage_idx][1]
-            audit_directive = f"[AUDIT_LOCK: PASS | ผ่าน {stage_label} แล้ว ให้เลื่อนไปถามนำ {next_label}]"
+            audit_directive = (
+                f"[AUDIT_LOCK: PASS | ผ่าน {stage_label} แล้ว ให้เลื่อนไปถามนำ {next_label}]"
+            )
         else:
             reason = " ; ".join(issues)
-            audit_directive = f"[AUDIT_LOCK: HOLD | {stage_label} ยังไม่ผ่านเพราะ: {reason} | ห้ามชมว่าเป๊ะ/ถูก ให้ถามทวนจุดนี้สั้น ๆ]"
+            audit_directive = (
+                f"[AUDIT_LOCK: HOLD | {stage_label} ยังไม่ผ่านเพราะ: {reason} "
+                f"| ห้ามชมว่าเป๊ะ/ถูก ให้ถามทวนจุดนี้สั้น ๆ]"
+            )
 
-    contents = [
-        types.Content(role=m["role"], parts=[types.Part.from_text(text=m["text"])])
-        for m in st.session_state.messages
-    ]
-    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=audit_directive)]))
+    contents = build_trimmed_contents(st.session_state.messages, audit_directive)
 
     with st.chat_message("assistant"):
-        with st.spinner("พี่โซลูกำลังคิด..."):
-            raw_reply = call_solu(contents)
+        with st.spinner("พี่โซลูกำลังตรวจด่านและคิดคำถาม..."):
+            raw_reply, used_model, elapsed = call_solu(contents)
             visible_reply = strip_scratchpad(raw_reply)
             st.markdown(visible_reply)
 
+    st.session_state.last_latency = elapsed
+    st.session_state.last_model = used_model
     st.session_state.messages.append({"role": "model", "text": visible_reply})
