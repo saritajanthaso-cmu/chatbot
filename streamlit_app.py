@@ -7,7 +7,7 @@ from google.genai import types
 
 st.set_page_config(page_title="พี่โซลู (Solu)", page_icon="🧪")
 st.title("🧪 พี่โซลู (Solu) - โค้ชเคมี ม.4")
-st.caption("ผู้ช่วยฝึกคิดโจทย์ปริมาณสารสัมพันธ์แบบถามนำ (ตรวจตัวเลข/หน่วยด้วย Python ก่อนผ่านด่าน)")
+st.caption("ผู้ช่วยฝึกคิดโจทย์ปริมาณสารสัมพันธ์")
 
 MODE_LABEL = "Socratic-Assisted (Gated + Python Auditor)"
 STAGES = [
