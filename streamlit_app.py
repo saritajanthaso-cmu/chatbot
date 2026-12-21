@@ -291,7 +291,7 @@ if prompt := st.chat_input("พิมพ์โจทย์หรือคำต�
     contents.append(types.Content(role="user", parts=[types.Part.from_text(text=audit_directive)]))
 
     with st.chat_message("assistant"):
-        with st.spinner("Python Auditor กำลังตรวจด่านและพี่โซลูกำลังคิดคำถาม..."):
+        with st.spinner("พี่โซลูกำลังคิด..."):
             raw_reply = call_solu(contents)
             visible_reply = strip_scratchpad(raw_reply)
             st.markdown(visible_reply)
