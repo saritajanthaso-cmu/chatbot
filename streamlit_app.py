@@ -44,22 +44,18 @@ for msg in st.session_state.messages:
 
 
 def ask_solu(history_contents):
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=history_contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    temperature=0.3,
-                ),
-            )
-            return response.text
-        except Exception as e:
-            if "429" in str(e) and attempt < 2:
-                time.sleep(5)
-                continue
-            return "⏳ ตอนนี้เพื่อน ๆ กำลังถามพี่โซลูพร้อมกันเยอะเลย รอสัก 5–10 วินาทีแล้วลองกดส่งใหม่อีกทีนะ!"
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.8-flash",
+            contents=history_contents,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                temperature=0.3,
+            ),
+        )
+        return response.text
+    except Exception as e:
+        return f"เจอสาเหตุแล้ว: {e}"
 
 
 if prompt := st.chat_input("พิมพ์โจทย์หรือคำตอบของน้องที่นี่..."):
