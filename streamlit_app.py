@@ -44,18 +44,28 @@ for msg in st.session_state.messages:
 
 
 def ask_solu(history_contents):
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=history_contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.3,
-            ),
-        )
-        return response.text
-    except Exception as e:
-        return f"เจอสาเหตุแล้ว: {e}"
+    models_to_try = ["gemini-3.8-flash", "gemini-helium", "gemini-3.5-flash-lite"]
+    last_error = None
+    for model_name in models_to_try:
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=history_contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_INSTRUCTION,
+                        temperature=0.3,
+                    ),
+                )
+                return response.text
+            except Exception as e:
+                last_error = e
+                msg = str(e)
+                if "503" in msg or "429" in msg:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                break
+    return f"⏳ ตอนนี้เซิร์ฟเวอร์พี่โซลูคนแน่นชั่วคราว ลองกดส่งอีกทีนะ ({last_error})"
 
 
 if prompt := st.chat_input("พิมพ์โจทย์หรือคำตอบของน้องที่นี่..."):
